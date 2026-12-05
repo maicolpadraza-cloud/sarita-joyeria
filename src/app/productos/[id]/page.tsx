@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { connection } from "next/server";
 import { Suspense } from "react";
 import { io } from "next/cache";
 import ProductDetail from "@/components/ProductDetail";
@@ -77,16 +78,26 @@ function firstValue(value: string | string[] | undefined): string | undefined {
 
 export default function ProductPage(props: ProductPageProps) {
   return (
-    <Suspense
-      fallback={
-        <main className="flex min-h-screen items-center justify-center bg-[#FCF7F4] px-6 text-sm text-[#765B50]">
-          Cargando información de la joya…
-        </main>
-      }
-    >
-      <ProductPageContent {...props} />
-    </Suspense>
+    <>
+      <Suspense fallback={null}>
+        <ProductMetadataRuntimeMarker />
+      </Suspense>
+      <Suspense
+        fallback={
+          <main className="flex min-h-screen items-center justify-center bg-[#FCF7F4] px-6 text-sm text-[#765B50]">
+            Cargando información de la joya…
+          </main>
+        }
+      >
+        <ProductPageContent {...props} />
+      </Suspense>
+    </>
   );
+}
+
+async function ProductMetadataRuntimeMarker() {
+  await connection();
+  return null;
 }
 
 async function ProductPageContent({
