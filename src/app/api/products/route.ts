@@ -4,6 +4,8 @@ import {
   getAdminProducts,
   getAllProducts,
   ProductCodeGenerationError,
+  ProductCodeConflictError,
+  ProductIdConflictError,
 } from "@/lib/product-repository";
 import { productInputSchema } from "@/lib/product-validation";
 import { isAdminRequest } from "@/lib/admin-auth";
@@ -49,6 +51,16 @@ export async function POST(request: Request) {
       return Response.json(
         { error: "No se pudo asignar un código al producto. Inténtalo de nuevo." },
         { status: 503 },
+      );
+    }
+
+    if (
+      error instanceof ProductCodeConflictError ||
+      error instanceof ProductIdConflictError
+    ) {
+      return Response.json(
+        { error: "El producto tuvo un conflicto. Inténtalo de nuevo." },
+        { status: 409 },
       );
     }
 

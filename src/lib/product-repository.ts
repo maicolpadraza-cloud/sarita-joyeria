@@ -21,6 +21,7 @@ interface ProductRow extends RowDataPacket {
   price: number | string;
   image: string;
   imageKitFileId: string | null;
+  batchId: string | null;
   description: string;
   inStock: number;
 }
@@ -49,6 +50,9 @@ function mapProductRow(
         : "/product-placeholder.svg",
       ...(includeImageKitFileId && row.imageKitFileId
         ? { imageKitFileId: row.imageKitFileId }
+        : {}),
+      ...(includeImageKitFileId && row.batchId
+        ? { batchId: row.batchId }
         : {}),
       description: row.description,
       inStock: Boolean(row.inStock),
@@ -109,6 +113,7 @@ export async function getAdminProducts(): Promise<AdminProduct[]> {
       p.price,
       p.image,
       p.imagekit_file_id AS imageKitFileId,
+      p.batch_id AS batchId,
       p.description,
       p.in_stock AS inStock
      FROM products p
@@ -132,6 +137,7 @@ export async function getProductById(id: string): Promise<AdminProduct | null> {
       p.price,
       p.image,
       p.imagekit_file_id AS imageKitFileId,
+      p.batch_id AS batchId,
       p.description,
       p.in_stock AS inStock
      FROM products p
@@ -140,6 +146,33 @@ export async function getProductById(id: string): Promise<AdminProduct | null> {
     [id],
   );
   return rows[0] ? mapProductRow(rows[0]) : null;
+}
+
+export async function getAdminProductById(
+  id: string,
+): Promise<AdminProduct | null> {
+  const [rows] = await db.execute<ProductRow[]>(
+    `SELECT
+      p.id,
+      p.code,
+      p.name,
+      c.name AS category,
+      p.subcategory,
+      p.accessory_type AS accessoryType,
+      p.material,
+      p.closure_type AS closureType,
+      p.price,
+      p.image,
+      p.imagekit_file_id AS imageKitFileId,
+      p.batch_id AS batchId,
+      p.description,
+      p.in_stock AS inStock
+     FROM products p
+     INNER JOIN categories c ON c.id = p.category_id
+     WHERE p.id = ? LIMIT 1`,
+    [id],
+  );
+  return rows[0] ? mapProductRow(rows[0], true) : null;
 }
 
 export async function getImageKitFileId(id: string): Promise<string | null> {
@@ -162,6 +195,20 @@ export class ProductCodeGenerationError extends Error {
   constructor() {
     super("Could not allocate a unique product code after multiple attempts.");
     this.name = "ProductCodeGenerationError";
+  }
+}
+
+export class ProductCodeConflictError extends Error {
+  constructor() {
+    super("A product code conflict prevented this product from being created.");
+    this.name = "ProductCodeConflictError";
+  }
+}
+
+export class ProductIdConflictError extends Error {
+  constructor() {
+    super("The product ID is already associated with different product data.");
+    this.name = "ProductIdConflictError";
   }
 }
 
@@ -201,14 +248,21 @@ export async function createProduct(
   product: ProductInput & { id: string },
 ): Promise<AdminProduct> {
   const categoryId = await getCategoryId(product.category);
+  const existing = await getAdminProductById(product.id);
+  if (existing) {
+    if (matchesProductInput(existing, product)) return existing;
+    throw new ProductIdConflictError();
+  }
+
   for (let attempt = 0; attempt < 5; attempt++) {
     const code = await getNextProductCode();
     try {
       await db.execute<ResultSetHeader>(
         `INSERT INTO products
           (id, code, name, category_id, subcategory, accessory_type, material,
-           closure_type, price, image, imagekit_file_id, description, in_stock)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           closure_type, price, image, imagekit_file_id, batch_id, description,
+           in_stock)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           product.id,
           code,
@@ -221,6 +275,7 @@ export async function createProduct(
           product.price,
           product.image,
           product.imageKitFileId ?? null,
+          product.batchId ?? null,
           product.description,
           product.inStock ? 1 : 0,
         ],
@@ -229,6 +284,12 @@ export async function createProduct(
     } catch (error) {
       if (!isDuplicateEntryError(error)) throw error;
 
+      const existingProduct = await getAdminProductById(product.id);
+      if (existingProduct) {
+        if (matchesProductInput(existingProduct, product)) return existingProduct;
+        throw new ProductIdConflictError();
+      }
+
       const [rows] = await db.execute<
         Array<RowDataPacket & { id: string }>
       >("SELECT id FROM products WHERE code = ? LIMIT 1", [code]);
@@ -236,7 +297,27 @@ export async function createProduct(
     }
   }
 
-  throw new ProductCodeGenerationError();
+  throw new ProductCodeConflictError();
+}
+
+function matchesProductInput(
+  existing: AdminProduct,
+  product: ProductInput,
+): boolean {
+  return (
+    existing.name === product.name &&
+    existing.category === product.category &&
+    existing.subcategory === product.subcategory &&
+    existing.accessoryType === product.accessoryType &&
+    existing.material === product.material &&
+    existing.closureType === product.closureType &&
+    existing.price === product.price &&
+    existing.image === product.image &&
+    existing.imageKitFileId === product.imageKitFileId &&
+    existing.batchId === product.batchId &&
+    existing.description === product.description &&
+    existing.inStock === product.inStock
+  );
 }
 
 export async function updateProduct(
@@ -276,4 +357,131 @@ export async function deleteProduct(id: string): Promise<boolean> {
     [id],
   );
   return result.affectedRows > 0;
+}
+
+export interface ProductBatchSummary {
+  batchId: string;
+  name: string;
+  category: string;
+  count: number;
+  minPrice: number;
+  maxPrice: number;
+  inStock: boolean | null;
+  createdAt: Date;
+}
+
+export async function getRecentProductBatches(
+  limit = 50,
+): Promise<ProductBatchSummary[]> {
+  const [rows] = await db.execute<
+    Array<
+      RowDataPacket & {
+        batchId: string;
+        name: string;
+        category: string;
+        count: number | string;
+        minPrice: number | string;
+        maxPrice: number | string;
+        minInStock: number;
+        maxInStock: number;
+        createdAt: Date;
+      }
+    >
+  >(
+    `SELECT p.batch_id AS batchId,
+            MAX(p.name) AS name,
+            MAX(c.name) AS category,
+            COUNT(*) AS count,
+            MIN(p.price) AS minPrice,
+            MAX(p.price) AS maxPrice,
+            MIN(p.in_stock) AS minInStock,
+            MAX(p.in_stock) AS maxInStock,
+            MIN(p.created_at) AS createdAt
+     FROM products p
+     INNER JOIN categories c ON c.id = p.category_id
+     WHERE p.batch_id IS NOT NULL
+     GROUP BY p.batch_id
+     ORDER BY MAX(p.created_at) DESC
+     LIMIT ?`,
+    [limit],
+  );
+  return rows.map((row) => ({
+    batchId: row.batchId,
+    name: row.name,
+    category: row.category,
+    count: Number(row.count),
+    minPrice: Number(row.minPrice),
+    maxPrice: Number(row.maxPrice),
+    inStock: row.minInStock === row.maxInStock ? Boolean(row.minInStock) : null,
+    createdAt: row.createdAt,
+  }));
+}
+
+export async function getProductBatchImageFileIds(
+  batchId: string,
+): Promise<string[]> {
+  const [rows] = await db.execute<
+    Array<RowDataPacket & { fileId: string }>
+  >(
+    `SELECT DISTINCT imagekit_file_id AS fileId
+     FROM products
+     WHERE batch_id = ? AND imagekit_file_id IS NOT NULL`,
+    [batchId],
+  );
+  return rows.map((row) => row.fileId);
+}
+
+export async function isImageKitFileInUseOutsideBatch(
+  fileId: string,
+  batchId: string,
+): Promise<boolean> {
+  const [rows] = await db.execute<Array<RowDataPacket & { id: string }>>(
+    `SELECT id
+     FROM products
+     WHERE imagekit_file_id = ?
+       AND (batch_id IS NULL OR batch_id <> ?)
+     LIMIT 1`,
+    [fileId, batchId],
+  );
+  return rows.length > 0;
+}
+
+export async function countProductsInBatch(batchId: string): Promise<number> {
+  const [rows] = await db.execute<
+    Array<RowDataPacket & { count: number | string }>
+  >("SELECT COUNT(*) AS count FROM products WHERE batch_id = ?", [batchId]);
+  return Number(rows[0]?.count ?? 0);
+}
+
+export async function updateProductBatch(
+  batchId: string,
+  updates: { price?: number; inStock?: boolean },
+): Promise<void> {
+  const assignments: string[] = [];
+  const values: (number | string)[] = [];
+  if (updates.price !== undefined) {
+    assignments.push("price = ?");
+    values.push(updates.price);
+  }
+  if (updates.inStock !== undefined) {
+    assignments.push("in_stock = ?");
+    values.push(updates.inStock ? 1 : 0);
+  }
+
+  if (assignments.length === 0) return;
+  values.push(batchId);
+  await db.execute<ResultSetHeader>(
+    `UPDATE products SET ${assignments.join(", ")} WHERE batch_id = ?`,
+    values,
+  );
+}
+
+export async function deleteProductsInBatch(
+  batchId: string,
+): Promise<number> {
+  const [result] = await db.execute<ResultSetHeader>(
+    "DELETE FROM products WHERE batch_id = ?",
+    [batchId],
+  );
+  return result.affectedRows;
 }

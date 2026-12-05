@@ -51,11 +51,13 @@ export interface Product {
 
 export interface AdminProduct extends Product {
   imageKitFileId?: string;
+  batchId?: string;
 }
 
 export type ProductInput = Omit<Product, "id" | "code"> & {
   id?: string;
   imageKitFileId?: string;
+  batchId?: string;
 };
 
 export const categories = [

@@ -107,6 +107,13 @@ const imageUrlSchema = z
     }
   }, "La imagen debe ser una ruta del sitio o una URL HTTPS permitida.");
 
+export const productPriceSchema = z
+  .number()
+  .finite()
+  .min(0)
+  .max(maxProductPrice)
+  .refine((value) => Number(value.toFixed(2)) === value);
+
 export function isAllowedProductImageUrl(value: string): boolean {
   return imageUrlSchema.safeParse(value).success;
 }
@@ -120,14 +127,10 @@ const productFieldsSchema = z
     accessoryType: z.enum(accessoryTypes).optional(),
     material: z.enum(productMaterials),
     closureType: z.enum(closureTypes).optional(),
-    price: z
-      .number()
-      .finite()
-      .min(0)
-      .max(maxProductPrice)
-      .refine((value) => Number(value.toFixed(2)) === value),
+    price: productPriceSchema,
     image: imageUrlSchema,
     imageKitFileId: z.string().trim().min(1).max(128).optional(),
+    batchId: z.string().uuid().optional(),
     description: z.string().max(300),
     inStock: z.boolean(),
   })

@@ -19,7 +19,20 @@ function getImageKitClient(): ImageKit {
 
 export async function deleteProductImage(fileId: string): Promise<void> {
   const imageKit = getImageKitClient();
-  const file = await imageKit.files.get(fileId);
+  let file;
+  try {
+    file = await imageKit.files.get(fileId);
+  } catch (error) {
+    if (
+      typeof error === "object" &&
+      error !== null &&
+      "status" in error &&
+      error.status === 404
+    ) {
+      return;
+    }
+    throw error;
+  }
 
   if (!file.filePath?.startsWith(productFolder)) {
     throw new Error("The ImageKit file is outside the product folder.");

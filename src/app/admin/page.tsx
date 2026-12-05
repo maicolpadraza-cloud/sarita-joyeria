@@ -690,6 +690,13 @@ export default function AdminPage() {
             </h1>
           </div>
           <div className="flex flex-wrap items-center gap-3">
+            <Link
+              href="/admin/lote"
+              className="inline-flex min-h-11 items-center gap-2 rounded-full border border-gold/40 bg-white px-4 py-2 text-sm font-medium text-darkBrown transition-colors hover:bg-gold/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold"
+            >
+              <PackagePlus size={16} aria-hidden="true" />
+              Carga por lotes
+            </Link>
             <div className="rounded-full border border-gold/40 bg-gold/10 px-4 py-2 text-xs font-medium text-warmBrown">
               MySQL · panel protegido
             </div>

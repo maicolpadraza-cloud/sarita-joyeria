@@ -4,7 +4,8 @@ El proyecto usa MySQL mediante `mysql2`. `schema.sql` define las tablas
 `categories`, `products` y `admin_login_attempts`; carga primero las categorías
 requeridas por el catálogo antes de usar la API o cargar productos de muestra.
 La tabla `products` incluye `imagekit_file_id` para borrar archivos de ImageKit
-cuando se reemplaza una foto o se elimina su producto.
+cuando se reemplaza una foto o se elimina su producto. También incluye
+`batch_id` para agrupar productos creados mediante la carga por lotes.
 
 ## TiDB Cloud
 
@@ -173,6 +174,19 @@ ALTER TABLE products
 
 La cuenta restringida `sarita_app` no tiene permisos para ejecutar este cambio.
 No se ejecuta automáticamente desde la app.
+
+Para una base ya creada, añade el identificador de lote con una cuenta que tenga
+permisos DDL:
+
+```powershell
+node --env-file=.env.admin.local scripts/migrate-batch-id.mjs
+```
+
+La migración idempotente añade `products.batch_id VARCHAR(36) NULL` y el índice
+`idx_products_batch_id`. Requiere `DB_SSL=true`, verifica TLS 1.2 o superior y
+comprueba `information_schema` antes de cambiar el esquema. La cuenta
+`sarita_app` no requiere permisos DDL; la aplicación usa el campo para mostrar,
+actualizar o deshacer lotes recientes.
 
 ## Código interno de producto
 

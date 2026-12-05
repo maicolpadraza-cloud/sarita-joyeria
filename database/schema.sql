@@ -96,6 +96,7 @@ CREATE TABLE IF NOT EXISTS products (
   price DECIMAL(10, 2) NOT NULL,
   image MEDIUMTEXT NOT NULL,
   imagekit_file_id VARCHAR(128) NULL,
+  batch_id VARCHAR(36) NULL,
   description LONGTEXT NOT NULL,
   in_stock TINYINT(1) NOT NULL DEFAULT 1,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -104,6 +105,7 @@ CREATE TABLE IF NOT EXISTS products (
   KEY idx_products_category_id (category_id),
   KEY idx_products_in_stock (in_stock),
   KEY idx_products_imagekit_file_id (imagekit_file_id),
+  KEY idx_products_batch_id (batch_id),
   KEY idx_products_category_material (category_id, material),
   KEY idx_products_subcategory_material (
     category_id,
